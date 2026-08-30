@@ -628,19 +628,26 @@ class ChatViewModel(
     }
 
     private fun cleanTranscriptEcho(text: String): String {
-        if (text.isEmpty()) return text
-        var result = text
+        if (text.isBlank()) return text
+        var result = text.trim()
         val echoPrefixes = listOf(
             "[Prior Conversation History]",
             "[Current User Question / Instruction]",
             "Sonet AI:",
             "Somet AI:",
             "Assistant:",
-            "User:"
+            "User:",
+            "AI:"
         )
-        for (prefix in echoPrefixes) {
-            if (result.startsWith(prefix, ignoreCase = true)) {
-                result = result.substringAfter("\n", "").trimStart()
+        var changed = true
+        while (changed) {
+            changed = false
+            for (prefix in echoPrefixes) {
+                if (result.startsWith(prefix, ignoreCase = true)) {
+                    result = result.substringAfter("\n", "").trim()
+                    changed = true
+                    break
+                }
             }
         }
         return result

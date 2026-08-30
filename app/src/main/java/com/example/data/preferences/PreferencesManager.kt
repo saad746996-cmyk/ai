@@ -15,10 +15,10 @@ data class AiModelInfo(
 
 val AVAILABLE_AI_MODELS = listOf(
     AiModelInfo(
-        key = "gemini-3.5-flash",
-        displayName = "Gemini 3.5 Flash",
-        description = "Google Gemini high-speed intelligent reasoning engine (Default)",
-        badge = "Gemini"
+        key = "pwa_2_0",
+        displayName = "PWA 2.0",
+        description = "Standard high-precision multi-turn conversational engine",
+        badge = "2.0"
     ),
     AiModelInfo(
         key = "mini_flash",
@@ -27,10 +27,10 @@ val AVAILABLE_AI_MODELS = listOf(
         badge = "Flash"
     ),
     AiModelInfo(
-        key = "pwa_2_0",
-        displayName = "PWA 2.0",
-        description = "Standard high-precision multi-turn conversational engine",
-        badge = "2.0"
+        key = "pwa_2_0_fast",
+        displayName = "Sonet Fast",
+        description = "Speed-optimized lightweight AI engine",
+        badge = "Fast"
     )
 )
 
@@ -41,10 +41,10 @@ enum class ThemeMode {
 }
 
 enum class AiPersonality(val displayName: String, val prompt: String) {
-    BALANCED("Thoughtful & Balanced", "You are Somet AI powered by Mini Flash, a thoughtful, articulate, and helpful AI assistant. Provide clear, accurate, and structured responses with elegant formatting."),
-    CONCISE("Concise & Direct", "You are Somet AI powered by Mini Flash. Provide direct, succinct, and distraction-free answers without unnecessary preamble."),
-    CREATIVE("Creative & Expressive", "You are Somet AI powered by Mini Flash. Approach inquiries with creative depth, vivid analogies, and rich nuance while remaining accurate."),
-    TECHNICAL("Engineering & Code", "You are Somet AI powered by Mini Flash. Focus on high precision, production-ready code examples, structured technical explanations, and edge-case awareness.")
+    BALANCED("Thoughtful & Balanced", "You are Somet AI, a thoughtful, articulate, and helpful AI assistant. Provide clear, accurate, and structured responses with elegant formatting."),
+    CONCISE("Concise & Direct", "You are Somet AI. Provide direct, succinct, and distraction-free answers without unnecessary preamble."),
+    CREATIVE("Creative & Expressive", "You are Somet AI. Approach inquiries with creative depth, vivid analogies, and rich nuance while remaining accurate."),
+    TECHNICAL("Engineering & Code", "You are Somet AI. Focus on high precision, production-ready code examples, structured technical explanations, and edge-case awareness.")
 }
 
 class PreferencesManager(context: Context) {
@@ -54,7 +54,11 @@ class PreferencesManager(context: Context) {
     private val _themeMode = MutableStateFlow(getSavedThemeMode())
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
-    private val _selectedModel = MutableStateFlow(prefs.getString(KEY_SELECTED_MODEL, "gemini-3.5-flash") ?: "gemini-3.5-flash")
+    private val _selectedModel = MutableStateFlow(
+        prefs.getString(KEY_SELECTED_MODEL, "pwa_2_0")?.let {
+            if (it.contains("gemini", ignoreCase = true)) "pwa_2_0" else it
+        } ?: "pwa_2_0"
+    )
     val selectedModel: StateFlow<String> = _selectedModel.asStateFlow()
 
     private val _personality = MutableStateFlow(getSavedPersonality())

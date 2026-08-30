@@ -31,10 +31,10 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `default AI model is mini_flash`() {
+  fun `default AI model is pwa_2_0`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefsManager = PreferencesManager(context)
-    assertEquals("mini_flash", prefsManager.selectedModel.value)
+    assertEquals("pwa_2_0", prefsManager.selectedModel.value)
   }
 
   @Test
