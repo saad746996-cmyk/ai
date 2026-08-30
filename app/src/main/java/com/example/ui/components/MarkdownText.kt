@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,13 +81,19 @@ fun MarkdownRenderer(
     modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    val elements = parseMarkdown(content, textColor)
+    val elements = remember(content, textColor) {
+        try {
+            parseMarkdown(content, textColor)
+        } catch (_: Throwable) {
+            listOf(MarkdownElement.Paragraph(AnnotatedString(content)))
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        elements.forEach { element ->
+        for (element in elements) {
             when (element) {
                 is MarkdownElement.Header -> {
                     val (fontSize, fontWeight) = when (element.level) {
@@ -412,84 +419,88 @@ fun SingleMathFormulaDisplay(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (formula.isFraction && formula.numerator.isNotBlank() && formula.denominator.isNotBlank()) {
-            // Vertical Stacked Fraction Formula (e.g. F = k(q1q2) / r^2)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                if (formula.prefix.isNotBlank()) {
-                    Text(
-                        text = formula.prefix,
-                        fontSize = 18.5.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Normal,
-                        fontStyle = FontStyle.Italic,
-                        color = textColor
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-
-                // Stacked Fraction (clean top and bottom)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+        Box(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            contentAlignment = Alignment.Center
+        ) {
+            if (formula.isFraction && formula.numerator.isNotBlank() && formula.denominator.isNotBlank()) {
+                // Vertical Stacked Fraction Formula (e.g. F = k(q1q2) / r^2)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = formula.numerator,
-                        fontSize = 17.5.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Normal,
-                        fontStyle = FontStyle.Italic,
-                        color = textColor,
-                        textAlign = TextAlign.Center
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(vertical = 3.dp)
-                            .widthIn(min = 50.dp)
-                            .height(1.8.dp)
-                            .background(textColor.copy(alpha = 0.75f))
-                    )
-                    Text(
-                        text = formula.denominator,
-                        fontSize = 17.5.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Normal,
-                        fontStyle = FontStyle.Italic,
-                        color = textColor,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                    if (formula.prefix.isNotBlank()) {
+                        Text(
+                            text = formula.prefix,
+                            fontSize = 18.5.sp,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Normal,
+                            fontStyle = FontStyle.Italic,
+                            color = textColor
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
 
-                if (formula.suffix.isNotBlank()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = formula.suffix,
-                        fontSize = 18.5.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Normal,
-                        fontStyle = FontStyle.Italic,
-                        color = textColor
-                    )
+                    // Stacked Fraction (clean top and bottom)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        Text(
+                            text = formula.numerator,
+                            fontSize = 17.5.sp,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Normal,
+                            fontStyle = FontStyle.Italic,
+                            color = textColor,
+                            textAlign = TextAlign.Center
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(vertical = 3.dp)
+                                .widthIn(min = 50.dp)
+                                .height(1.8.dp)
+                                .background(textColor.copy(alpha = 0.75f))
+                        )
+                        Text(
+                            text = formula.denominator,
+                            fontSize = 17.5.sp,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Normal,
+                            fontStyle = FontStyle.Italic,
+                            color = textColor,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    if (formula.suffix.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = formula.suffix,
+                            fontSize = 18.5.sp,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Normal,
+                            fontStyle = FontStyle.Italic,
+                            color = textColor
+                        )
+                    }
                 }
+            } else {
+                // Clean Non-Fraction Formula
+                Text(
+                    text = if (formula.fullCleanText.isNotBlank()) formula.fullCleanText else formula.rawText,
+                    fontSize = 18.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Normal,
+                    fontStyle = FontStyle.Italic,
+                    color = textColor,
+                    textAlign = TextAlign.Center
+                )
             }
-        } else {
-            // Clean Non-Fraction Formula
-            Text(
-                text = if (formula.fullCleanText.isNotBlank()) formula.fullCleanText else formula.rawText,
-                fontSize = 18.sp,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Normal,
-                fontStyle = FontStyle.Italic,
-                color = textColor,
-                textAlign = TextAlign.Center
-            )
         }
     }
 }
@@ -622,16 +633,17 @@ fun CodeBlockCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(14.dp)
         ) {
-            Text(
-                text = code,
-                color = CodeText,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 13.5.sp,
-                lineHeight = 19.5.sp
-            )
+            Box(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                Text(
+                    text = code,
+                    color = CodeText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.5.sp
+                )
+            }
         }
     }
 }
@@ -655,50 +667,47 @@ fun TableCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Table Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    table.headers.forEach { header ->
-                        Text(
-                            text = header,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = LatoFontFamily,
-                            fontSize = 14.5.sp,
-                            color = textColor,
-                            modifier = Modifier.widthIn(min = 90.dp)
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-
-                // Table Rows
-                table.rows.forEach { row ->
+            Box(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Table Header
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                        modifier = Modifier.padding(bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        row.forEach { cell ->
+                        table.headers.forEach { header ->
                             Text(
-                                text = cell,
+                                text = header,
+                                fontWeight = FontWeight.Bold,
                                 fontFamily = LatoFontFamily,
-                                fontSize = 14.sp,
+                                fontSize = 14.5.sp,
                                 color = textColor,
                                 modifier = Modifier.widthIn(min = 90.dp)
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.08f))
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                    // Table Rows
+                    table.rows.forEach { row ->
+                        Row(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            row.forEach { cell ->
+                                Text(
+                                    text = cell,
+                                    fontFamily = LatoFontFamily,
+                                    fontSize = 14.sp,
+                                    color = textColor,
+                                    modifier = Modifier.widthIn(min = 90.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.08f))
+                    }
                 }
             }
         }
@@ -708,11 +717,12 @@ fun TableCard(
 // ---------------- PARSER & FORMATTER ---------------- //
 
 fun parseMarkdown(text: String, defaultColor: Color): List<MarkdownElement> {
-    val elements = mutableListOf<MarkdownElement>()
-    val lines = text.lines()
-    var i = 0
+    return try {
+        val elements = mutableListOf<MarkdownElement>()
+        val lines = text.lines()
+        var i = 0
 
-    while (i < lines.size) {
+        while (i < lines.size) {
         val line = lines[i]
         val trimmed = line.trim()
 
@@ -887,7 +897,10 @@ fun parseMarkdown(text: String, defaultColor: Color): List<MarkdownElement> {
         i++
     }
 
-    return elements
+        elements
+    } catch (_: Throwable) {
+        listOf(MarkdownElement.Paragraph(AnnotatedString(text)))
+    }
 }
 
 /**
@@ -985,7 +998,7 @@ fun isStandaloneMathFormula(line: String): Boolean {
         if (parts.size >= 2) {
             val left = parts[0].trim()
             val right = parts[1].trim()
-            if (left.matches(Regex("^[A-Za-z_\\p{IsGreek}][A-Za-z0-9_\\p{IsGreek}\\(\\)\\s]{0,12}$")) || left.isEmpty()) {
+            if (left.matches(Regex("^[A-Za-z_\u0370-\u03FF\u1F00-\u1FFF][A-Za-z0-9_\u0370-\u03FF\u1F00-\u1FFF\\(\\)\\s]{0,12}$")) || left.isEmpty()) {
                 if (right.contains("/") || right.contains("^") || right.contains("²") || right.contains("³") ||
                     right.contains("+") || right.contains("·") || right.contains("*") || right.contains("√") ||
                     right.contains("square", ignoreCase = true) || right.contains("sqrt", ignoreCase = true) ||
@@ -1004,256 +1017,276 @@ fun isStandaloneMathFormula(line: String): Boolean {
  * Converts raw math text into clean mathematical Unicode (Greek letters, superscripts, subscripts, operators)
  */
 fun cleanMathSymbols(input: String): String {
-    var s = input
+    return try {
+        var s = input
 
-    // 1. Greek letters & LaTeX commands
-    val greekMap = mapOf(
-        "\\alpha" to "α", "\\beta" to "β", "\\gamma" to "γ", "\\delta" to "δ", "\\Delta" to "Δ",
-        "\\epsilon" to "ε", "\\varepsilon" to "ε", "\\zeta" to "ζ", "\\eta" to "η",
-        "\\theta" to "θ", "\\Theta" to "Θ", "\\iota" to "ι", "\\kappa" to "κ",
-        "\\lambda" to "λ", "\\Lambda" to "Λ", "\\mu" to "μ", "\\nu" to "ν",
-        "\\xi" to "ξ", "\\pi" to "π", "\\Pi" to "Π", "\\rho" to "ρ",
-        "\\sigma" to "σ", "\\Sigma" to "Σ", "\\tau" to "τ", "\\upsilon" to "υ",
-        "\\phi" to "φ", "\\Phi" to "Φ", "\\chi" to "χ", "\\psi" to "ψ", "\\omega" to "ω", "\\Omega" to "Ω",
-        "\\mu C" to "μC", "\\mu F" to "μF", "uC" to "μC", "uF" to "μF", "ohm" to "Ω", "\\Omega" to "Ω"
-    )
-    greekMap.forEach { (tex, sym) -> s = s.replace(tex, sym) }
+        // 1. Greek letters & LaTeX commands
+        val greekMap = mapOf(
+            "\\alpha" to "α", "\\beta" to "β", "\\gamma" to "γ", "\\delta" to "δ", "\\Delta" to "Δ",
+            "\\epsilon" to "ε", "\\varepsilon" to "ε", "\\zeta" to "ζ", "\\eta" to "η",
+            "\\theta" to "θ", "\\Theta" to "Θ", "\\iota" to "ι", "\\kappa" to "κ",
+            "\\lambda" to "λ", "\\Lambda" to "Λ", "\\mu" to "μ", "\\nu" to "ν",
+            "\\xi" to "ξ", "\\pi" to "π", "\\Pi" to "Π", "\\rho" to "ρ",
+            "\\sigma" to "σ", "\\Sigma" to "Σ", "\\tau" to "τ", "\\upsilon" to "υ",
+            "\\phi" to "φ", "\\Phi" to "Φ", "\\chi" to "χ", "\\psi" to "ψ", "\\omega" to "ω", "\\Omega" to "Ω",
+            "\\mu C" to "μC", "\\mu F" to "μF", "uC" to "μC", "uF" to "μF", "ohm" to "Ω", "\\Omega" to "Ω"
+        )
+        greekMap.forEach { (tex, sym) -> s = s.replace(tex, sym) }
 
-    // 2. Math operators
-    s = s.replace("\\times", "×")
-        .replace("\\cdot", "·")
-        .replace("\\pm", "±")
-        .replace("\\mp", "∓")
-        .replace("\\div", "÷")
-        .replace("\\neq", "≠")
-        .replace("\\leq", "≤")
-        .replace("\\geq", "≥")
-        .replace("\\approx", "≈")
-        .replace("\\equiv", "≡")
-        .replace("\\propto", "∝")
-        .replace("\\infty", "∞")
-        .replace("\\partial", "∂")
-        .replace("\\nabla", "∇")
-        .replace("\\int", "∫")
-        .replace("\\sum", "∑")
-        .replace("\\prod", "∏")
-        .replace("\\circ", "°")
-        .replace("\\left", "")
-        .replace("\\right", "")
+        // 2. Math operators
+        s = s.replace("\\times", "×")
+            .replace("\\cdot", "·")
+            .replace("\\pm", "±")
+            .replace("\\mp", "∓")
+            .replace("\\div", "÷")
+            .replace("\\neq", "≠")
+            .replace("\\leq", "≤")
+            .replace("\\geq", "≥")
+            .replace("\\approx", "≈")
+            .replace("\\equiv", "≡")
+            .replace("\\propto", "∝")
+            .replace("\\infty", "∞")
+            .replace("\\partial", "∂")
+            .replace("\\nabla", "∇")
+            .replace("\\int", "∫")
+            .replace("\\sum", "∑")
+            .replace("\\prod", "∏")
+            .replace("\\circ", "°")
+            .replace("\\left", "")
+            .replace("\\right", "")
 
-    // Remove \text{...}, \mathbf{...}, \mathrm{...}
-    s = s.replace(Regex("\\\\(text|mathbf|mathrm|mathit)\\{([^}]+)\\}")) { it.groupValues[2] }
+        // Remove \text{...}, \mathbf{...}, \mathrm{...}
+        s = s.replace(Regex("\\\\(text|mathbf|mathrm|mathit)\\{([^}]+)\\}")) { it.groupValues[2] }
 
-    // Square root: \sqrt{...} -> √(...)
-    s = s.replace(Regex("\\\\sqrt\\{([^}]+)\\}")) { "√(${it.groupValues[1]})" }
-    s = s.replace("\\sqrt", "√")
+        // Square root: \sqrt{...} -> √(...)
+        s = s.replace(Regex("\\\\sqrt\\{([^}]+)\\}")) { "√(${it.groupValues[1]})" }
+        s = s.replace("\\sqrt", "√")
 
-    // 3. Spoken / textual powers: "r square" / "r squared" -> "r²"
-    s = s.replace(Regex("(?i)\\b([a-zA-Z0-9_\\(\\)]+)\\s+squared?\\b")) { "${it.groupValues[1]}²" }
-    s = s.replace(Regex("(?i)\\b([a-zA-Z0-9_\\(\\)]+)\\s+cubed?\\b")) { "${it.groupValues[1]}³" }
+        // 3. Spoken / textual powers: "r square" / "r squared" -> "r²"
+        s = s.replace(Regex("(?i)\\b([a-zA-Z0-9_\\(\\)]+)\\s+squared?\\b")) { "${it.groupValues[1]}²" }
+        s = s.replace(Regex("(?i)\\b([a-zA-Z0-9_\\(\\)]+)\\s+cubed?\\b")) { "${it.groupValues[1]}³" }
 
-    // 4. Superscripts (^2, ^{n+1}, 10^-6, 10^9)
-    val supMap = mapOf(
-        '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
-        '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
-        '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾',
-        'n' to 'ⁿ', 'i' to 'ⁱ', 'x' to 'ˣ', 'y' to 'ʸ', 'a' to 'ᵃ', 'b' to 'ᵇ', 'c' to 'ᶜ'
-    )
-    s = s.replace(Regex("\\^\\{([^}]+)\\}|\\^([0-9nxyabc+\\-\\(\\)])")) { m ->
-        val exponent = m.groupValues[1].ifEmpty { m.groupValues[2] }
-        exponent.map { supMap[it] ?: it }.joinToString("")
+        // 4. Superscripts (^2, ^{n+1}, 10^-6, 10^9)
+        val supMap = mapOf(
+            '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
+            '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
+            '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾',
+            'n' to 'ⁿ', 'i' to 'ⁱ', 'x' to 'ˣ', 'y' to 'ʸ', 'a' to 'ᵃ', 'b' to 'ᵇ', 'c' to 'ᶜ'
+        )
+        s = s.replace(Regex("\\^\\{([^}]+)\\}|\\^([0-9nxyabc+\\-\\(\\)])")) { m ->
+            val exponent = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            exponent.map { supMap[it] ?: it }.joinToString("")
+        }
+
+        // 5. Subscripts (_1, _{12})
+        val subMap = mapOf(
+            '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
+            '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
+            '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎',
+            'a' to 'ₐ', 'e' to 'ₑ', 'i' to 'ᵢ', 'o' to 'ₒ', 'r' to 'ᵣ', 'u' to 'ᵤ', 'v' to 'ᵥ', 'x' to 'ₓ'
+        )
+        s = s.replace(Regex("_\\{([^}]+)\\}|_([0-9a-zA-Z+\\-\\(\\)])")) { m ->
+            val sub = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            sub.map { subMap[it] ?: it }.joinToString("")
+        }
+
+        // 6. Natural variable indexing: q1 -> q₁, q2 -> q₂, m1 -> m₁, m2 -> m₂, r1 -> r₁, r2 -> r₂, v0 -> v₀
+        s = s.replace(Regex("\\b([qmrFvItxp]\\d)\\b")) { m ->
+            val v = m.groupValues[1]
+            val letter = v.first()
+            val num = v.drop(1)
+            "$letter${num.map { subMap[it] ?: it }.joinToString("")}"
+        }
+
+        // 7. Scientific notation & multiplication cleanup
+        s = s.replace(Regex("(\\d)\\s*\\*\\s*10\\^([\\-\\+]?\\d+)")) { m ->
+            val mantissa = m.groupValues[1]
+            val exp = m.groupValues[2].map { supMap[it] ?: it }.joinToString("")
+            "$mantissa × 10$exp"
+        }
+        s = s.replace(Regex("(\\d)\\s*\\*\\s*10([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)")) { m ->
+            "${m.groupValues[1]} × 10${m.groupValues[2]}"
+        }
+
+        // Multiplication: "*" between variables/numbers -> " · " or " × "
+        s = s.replace(Regex("([a-zA-Z0-9_\u0370-\u03FF\u1F00-\u1FFF²³₀-₉\\)])\\s*\\*\\s*([a-zA-Z0-9_\u0370-\u03FF\u1F00-\u1FFF²³₀-₉\\(])")) {
+            "${it.groupValues[1]} · ${it.groupValues[2]}"
+        }
+
+        s.trim()
+    } catch (_: Throwable) {
+        input
     }
-
-    // 5. Subscripts (_1, _{12})
-    val subMap = mapOf(
-        '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
-        '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
-        '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎',
-        'a' to 'ₐ', 'e' to 'ₑ', 'i' to 'ᵢ', 'o' to 'ₒ', 'r' to 'ᵣ', 'u' to 'ᵤ', 'v' to 'ᵥ', 'x' to 'ₓ'
-    )
-    s = s.replace(Regex("_\\{([^}]+)\\}|_([0-9a-zA-Z+\\-\\(\\)])")) { m ->
-        val sub = m.groupValues[1].ifEmpty { m.groupValues[2] }
-        sub.map { subMap[it] ?: it }.joinToString("")
-    }
-
-    // 6. Natural variable indexing: q1 -> q₁, q2 -> q₂, m1 -> m₁, m2 -> m₂, r1 -> r₁, r2 -> r₂, v0 -> v₀
-    s = s.replace(Regex("\\b([qmrFvItxp]\\d)\\b")) { m ->
-        val v = m.groupValues[1]
-        val letter = v.first()
-        val num = v.drop(1)
-        "$letter${num.map { subMap[it] ?: it }.joinToString("")}"
-    }
-
-    // 7. Scientific notation & multiplication cleanup
-    s = s.replace(Regex("(\\d)\\s*\\*\\s*10\\^([\\-\\+]?\\d+)")) { m ->
-        val mantissa = m.groupValues[1]
-        val exp = m.groupValues[2].map { supMap[it] ?: it }.joinToString("")
-        "$mantissa × 10$exp"
-    }
-    s = s.replace(Regex("(\\d)\\s*\\*\\s*10([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)")) { m ->
-        "${m.groupValues[1]} × 10${m.groupValues[2]}"
-    }
-
-    // Multiplication: "*" between variables/numbers -> " · " or " × "
-    s = s.replace(Regex("([a-zA-Z0-9_\\p{IsGreek}²³₀-₉\\)])\\s*\\*\\s*([a-zA-Z0-9_\\p{IsGreek}²³₀-₉\\(])")) {
-        "${it.groupValues[1]} · ${it.groupValues[2]}"
-    }
-
-    return s.trim()
 }
 
 /**
  * Parses and formats math into structured numerator, denominator, prefix, and suffix
  */
 fun parseMathFormula(raw: String): FormattedMathFormula {
-    val clean = raw.trim()
+    return try {
+        val clean = raw.trim()
 
-    // Case 1: LaTeX \frac{numerator}{denominator}
-    val fracRegex = Regex("(.*?)\\\\frac\\{([^}]+)\\}\\{([^}]+)\\}(.*)", RegexOption.DOT_MATCHES_ALL)
-    val fracMatch = fracRegex.find(clean)
-    if (fracMatch != null) {
-        val prefix = cleanMathSymbols(fracMatch.groupValues[1])
-        val numerator = cleanMathSymbols(fracMatch.groupValues[2])
-        val denominator = cleanMathSymbols(fracMatch.groupValues[3])
-        val suffix = cleanMathSymbols(fracMatch.groupValues[4])
-        return FormattedMathFormula(
-            rawText = raw,
-            prefix = prefix,
-            numerator = numerator,
-            denominator = denominator,
-            suffix = suffix,
-            fullCleanText = "$prefix ($numerator) / ($denominator) $suffix".trim(),
-            isFraction = true
-        )
-    }
-
-    // Case 2: Division "/" in equation (e.g. F = k(q1 q2) / r square or F = k q1 q2 / r^2)
-    val cleanedText = cleanMathSymbols(clean)
-    if (cleanedText.contains("/") && !cleanedText.contains("http")) {
-        val slashIndex = cleanedText.indexOf('/')
-        val beforeSlash = cleanedText.substring(0, slashIndex).trim()
-        val afterSlash = cleanedText.substring(slashIndex + 1).trim()
-
-        // Check if there's an equal sign on the left (e.g. "F = k(q₁q₂)")
-        if (beforeSlash.contains("=")) {
-            val eqIndex = beforeSlash.indexOf('=')
-            val leftSide = beforeSlash.substring(0, eqIndex + 1).trim() // e.g. "F ="
-            val numPart = beforeSlash.substring(eqIndex + 1).trim()     // e.g. "k(q₁q₂)" or "k q₁ q₂"
-
+        // Case 1: LaTeX \frac{numerator}{denominator}
+        val fracRegex = Regex("(.*?)\\\\frac\\{([^}]+)\\}\\{([^}]+)\\}(.*)", RegexOption.DOT_MATCHES_ALL)
+        val fracMatch = fracRegex.find(clean)
+        if (fracMatch != null) {
+            val prefix = cleanMathSymbols(fracMatch.groupValues[1])
+            val numerator = cleanMathSymbols(fracMatch.groupValues[2])
+            val denominator = cleanMathSymbols(fracMatch.groupValues[3])
+            val suffix = cleanMathSymbols(fracMatch.groupValues[4])
             return FormattedMathFormula(
                 rawText = raw,
-                prefix = leftSide,
-                numerator = numPart,
-                denominator = afterSlash,
-                suffix = "",
-                fullCleanText = "$leftSide $numPart / $afterSlash",
-                isFraction = true
-            )
-        } else {
-            return FormattedMathFormula(
-                rawText = raw,
-                prefix = "",
-                numerator = beforeSlash,
-                denominator = afterSlash,
-                suffix = "",
-                fullCleanText = "$beforeSlash / $afterSlash",
+                prefix = prefix,
+                numerator = numerator,
+                denominator = denominator,
+                suffix = suffix,
+                fullCleanText = "$prefix ($numerator) / ($denominator) $suffix".trim(),
                 isFraction = true
             )
         }
-    }
 
-    // Case 3: Standard formula without fraction (e.g. E = mc², v = u + at, a² + b² = c²)
-    return FormattedMathFormula(
-        rawText = raw,
-        prefix = "",
-        numerator = "",
-        denominator = "",
-        suffix = "",
-        fullCleanText = cleanedText,
-        isFraction = false
-    )
+        // Case 2: Division "/" in equation (e.g. F = k(q1 q2) / r square or F = k q1 q2 / r^2)
+        val cleanedText = cleanMathSymbols(clean)
+        if (cleanedText.contains("/") && !cleanedText.contains("http")) {
+            val slashIndex = cleanedText.indexOf('/')
+            val beforeSlash = cleanedText.substring(0, slashIndex).trim()
+            val afterSlash = cleanedText.substring(slashIndex + 1).trim()
+
+            // Check if there's an equal sign on the left (e.g. "F = k(q₁q₂)")
+            if (beforeSlash.contains("=")) {
+                val eqIndex = beforeSlash.indexOf('=')
+                val leftSide = beforeSlash.substring(0, eqIndex + 1).trim() // e.g. "F ="
+                val numPart = beforeSlash.substring(eqIndex + 1).trim()     // e.g. "k(q₁q₂)" or "k q₁ q₂"
+
+                return FormattedMathFormula(
+                    rawText = raw,
+                    prefix = leftSide,
+                    numerator = numPart,
+                    denominator = afterSlash,
+                    suffix = "",
+                    fullCleanText = "$leftSide $numPart / $afterSlash",
+                    isFraction = true
+                )
+            } else {
+                return FormattedMathFormula(
+                    rawText = raw,
+                    prefix = "",
+                    numerator = beforeSlash,
+                    denominator = afterSlash,
+                    suffix = "",
+                    fullCleanText = "$beforeSlash / $afterSlash",
+                    isFraction = true
+                )
+            }
+        }
+
+        // Case 3: Standard formula without fraction (e.g. E = mc², v = u + at, a² + b² = c²)
+        FormattedMathFormula(
+            rawText = raw,
+            prefix = "",
+            numerator = "",
+            denominator = "",
+            suffix = "",
+            fullCleanText = cleanedText,
+            isFraction = false
+        )
+    } catch (_: Throwable) {
+        FormattedMathFormula(
+            rawText = raw,
+            prefix = "",
+            numerator = "",
+            denominator = "",
+            suffix = "",
+            fullCleanText = raw,
+            isFraction = false
+        )
+    }
 }
 
 /**
  * Parses inline formatting like bold, italic, inline code, inline math, superscripts, subscripts
  */
 fun parseInlineFormatting(text: String, defaultColor: Color): AnnotatedString {
-    val processed = cleanMathSymbols(text)
+    return try {
+        val processed = cleanMathSymbols(text)
 
-    return buildAnnotatedString {
-        var cursor = 0
+        buildAnnotatedString {
+            var cursor = 0
 
-        while (cursor < processed.length) {
-            // Check for inline math $...$
-            if (processed[cursor] == '$') {
-                val nextDollar = processed.indexOf('$', cursor + 1)
-                if (nextDollar != -1) {
-                    val mathContent = cleanMathSymbols(processed.substring(cursor + 1, nextDollar))
-                    withStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Serif,
-                            fontStyle = FontStyle.Italic,
-                            fontWeight = FontWeight.Medium,
-                            color = defaultColor
-                        )
-                    ) {
-                        append(" $mathContent ")
+            while (cursor < processed.length) {
+                // Check for inline math $...$
+                if (processed[cursor] == '$') {
+                    val nextDollar = processed.indexOf('$', cursor + 1)
+                    if (nextDollar != -1) {
+                        val mathContent = cleanMathSymbols(processed.substring(cursor + 1, nextDollar))
+                        withStyle(
+                            SpanStyle(
+                                fontFamily = FontFamily.Serif,
+                                fontStyle = FontStyle.Italic,
+                                fontWeight = FontWeight.Medium,
+                                color = defaultColor
+                            )
+                        ) {
+                            append(" $mathContent ")
+                        }
+                        cursor = nextDollar + 1
+                        continue
                     }
-                    cursor = nextDollar + 1
-                    continue
                 }
-            }
 
-            // Check for inline code `...`
-            if (processed[cursor] == '`') {
-                val nextBacktick = processed.indexOf('`', cursor + 1)
-                if (nextBacktick != -1) {
-                    val codeContent = processed.substring(cursor + 1, nextBacktick)
-                    withStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            background = Color(0x22888888),
-                            color = Color(0xFFC96442),
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp
-                        )
-                    ) {
-                        append(" $codeContent ")
+                // Check for inline code `...`
+                if (processed[cursor] == '`') {
+                    val nextBacktick = processed.indexOf('`', cursor + 1)
+                    if (nextBacktick != -1) {
+                        val codeContent = processed.substring(cursor + 1, nextBacktick)
+                        withStyle(
+                            SpanStyle(
+                                fontFamily = FontFamily.Monospace,
+                                background = Color(0x22888888),
+                                color = Color(0xFFC96442),
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp
+                            )
+                        ) {
+                            append(" $codeContent ")
+                        }
+                        cursor = nextBacktick + 1
+                        continue
                     }
-                    cursor = nextBacktick + 1
-                    continue
                 }
-            }
 
-            // Check for bold **...**
-            if (cursor + 1 < processed.length && processed.substring(cursor, cursor + 2) == "**") {
-                val nextBold = processed.indexOf("**", cursor + 2)
-                if (nextBold != -1) {
-                    val boldContent = processed.substring(cursor + 2, nextBold)
-                    withStyle(SpanStyle(fontFamily = LatoFontFamily, fontWeight = FontWeight.Bold, color = defaultColor)) {
-                        append(boldContent)
+                // Check for bold **...**
+                if (cursor + 1 < processed.length && processed.substring(cursor, cursor + 2) == "**") {
+                    val nextBold = processed.indexOf("**", cursor + 2)
+                    if (nextBold != -1) {
+                        val boldContent = processed.substring(cursor + 2, nextBold)
+                        withStyle(SpanStyle(fontFamily = LatoFontFamily, fontWeight = FontWeight.Bold, color = defaultColor)) {
+                            append(boldContent)
+                        }
+                        cursor = nextBold + 2
+                        continue
                     }
-                    cursor = nextBold + 2
-                    continue
                 }
-            }
 
-            // Check for italic *...*
-            if (processed[cursor] == '*' && cursor + 1 < processed.length && processed[cursor + 1] != ' ') {
-                val nextItalic = processed.indexOf('*', cursor + 1)
-                if (nextItalic != -1) {
-                    val italicContent = processed.substring(cursor + 1, nextItalic)
-                    withStyle(SpanStyle(fontFamily = LatoFontFamily, fontStyle = FontStyle.Italic, color = defaultColor)) {
-                        append(italicContent)
+                // Check for italic *...*
+                if (processed[cursor] == '*' && cursor + 1 < processed.length && processed[cursor + 1] != ' ') {
+                    val nextItalic = processed.indexOf('*', cursor + 1)
+                    if (nextItalic != -1) {
+                        val italicContent = processed.substring(cursor + 1, nextItalic)
+                        withStyle(SpanStyle(fontFamily = LatoFontFamily, fontStyle = FontStyle.Italic, color = defaultColor)) {
+                            append(italicContent)
+                        }
+                        cursor = nextItalic + 1
+                        continue
                     }
-                    cursor = nextItalic + 1
-                    continue
                 }
-            }
 
-            // Normal character
-            append(processed[cursor])
-            cursor++
+                // Normal character
+                append(processed[cursor])
+                cursor++
+            }
         }
+    } catch (_: Throwable) {
+        AnnotatedString(text)
     }
 }

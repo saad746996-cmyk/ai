@@ -252,7 +252,9 @@ class ChatViewModel(
             // Auto-generate title in background
             if (isFirstMessageInSession) {
                 launch {
-                    repository.autoGenerateTitleIfFirstMessage(sessionId, trimmed)
+                    runCatching {
+                        repository.autoGenerateTitleIfFirstMessage(sessionId, trimmed)
+                    }
                 }
             }
 
@@ -287,11 +289,13 @@ class ChatViewModel(
                             if (now - lastDbPersistTime > 1500) {
                                 lastDbPersistTime = now
                                 launch {
-                                    repository.updateMessageContent(
-                                        messageId = aiMsgId,
-                                        content = currentText,
-                                        status = MessageStatus.STREAMING
-                                    )
+                                    runCatching {
+                                        repository.updateMessageContent(
+                                            messageId = aiMsgId,
+                                            content = currentText,
+                                            status = MessageStatus.STREAMING
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -302,45 +306,53 @@ class ChatViewModel(
                             }
                             val finalContent = cleanTranscriptEcho(accumulatedContent.toString())
                             _streamingOverlay.value = _streamingOverlay.value + (aiMsgId to Pair(finalContent, MessageStatus.SENT))
-                            repository.updateMessageContent(
-                                messageId = aiMsgId,
-                                content = finalContent,
-                                status = MessageStatus.SENT
-                            )
+                            runCatching {
+                                repository.updateMessageContent(
+                                    messageId = aiMsgId,
+                                    content = finalContent,
+                                    status = MessageStatus.SENT
+                                )
+                            }
                         }
 
                         is StreamEvent.Complete -> {
                             val finalContent = cleanTranscriptEcho(accumulatedContent.toString())
-                            repository.updateMessageContent(
-                                messageId = aiMsgId,
-                                content = finalContent,
-                                status = MessageStatus.SENT
-                            )
+                            runCatching {
+                                repository.updateMessageContent(
+                                    messageId = aiMsgId,
+                                    content = finalContent,
+                                    status = MessageStatus.SENT
+                                )
+                            }
                             _streamingOverlay.value = _streamingOverlay.value - aiMsgId
                             _isGenerating.value = false
                         }
 
                         is StreamEvent.Error -> {
                             val finalContent = accumulatedContent.toString()
-                            repository.updateMessageContent(
-                                messageId = aiMsgId,
-                                content = finalContent,
-                                status = MessageStatus.ERROR,
-                                errorMessage = event.message
-                            )
+                            runCatching {
+                                repository.updateMessageContent(
+                                    messageId = aiMsgId,
+                                    content = finalContent,
+                                    status = MessageStatus.ERROR,
+                                    errorMessage = event.message
+                                )
+                            }
                             _streamingOverlay.value = _streamingOverlay.value - aiMsgId
                             _isGenerating.value = false
                         }
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 val finalContent = accumulatedContent.toString()
-                repository.updateMessageContent(
-                    messageId = aiMsgId,
-                    content = finalContent,
-                    status = MessageStatus.ERROR,
-                    errorMessage = e.localizedMessage ?: "Failed to generate response"
-                )
+                runCatching {
+                    repository.updateMessageContent(
+                        messageId = aiMsgId,
+                        content = finalContent,
+                        status = MessageStatus.ERROR,
+                        errorMessage = e.localizedMessage ?: "Failed to generate response"
+                    )
+                }
                 _streamingOverlay.value = _streamingOverlay.value - aiMsgId
                 _isGenerating.value = false
             } finally {

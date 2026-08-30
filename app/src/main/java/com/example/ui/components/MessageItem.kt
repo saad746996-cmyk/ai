@@ -129,19 +129,18 @@ fun MessageItem(
             ) {
                 // AI Message content with Markdown support or typing animation
                 if (message.content.isNotBlank()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 2.dp, end = 4.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            MarkdownRenderer(
-                                content = message.content,
-                                modifier = Modifier.padding(start = 2.dp, end = 4.dp)
-                            )
-                        }
+                        MarkdownRenderer(
+                            content = message.content,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         if (message.status == MessageStatus.STREAMING) {
                             StreamingCursor(
-                                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+                                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
                             )
                         }
                     }
