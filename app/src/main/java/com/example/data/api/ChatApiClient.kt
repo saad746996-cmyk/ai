@@ -28,7 +28,7 @@ sealed class StreamEvent {
 }
 
 class ChatApiClient(
-    private val getModel: () -> String = { "pwa_2_0" },
+    private val getModel: () -> String = { "mini_flash" },
     private val getPersona: () -> String = { "normal" }
 ) {
     companion object {
@@ -60,7 +60,7 @@ class ChatApiClient(
         personaOverride: String? = null,
         modelOverride: String? = null
     ): Flow<StreamEvent> = channelFlow {
-        val model = (modelOverride ?: getModel()).ifBlank { "pwa_2_0" }
+        val model = (modelOverride ?: getModel()).ifBlank { "mini_flash" }
         val persona = (personaOverride ?: getPersona()).ifBlank { "normal" }
 
         val geminiKey = try {

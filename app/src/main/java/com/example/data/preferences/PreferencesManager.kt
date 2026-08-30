@@ -15,22 +15,16 @@ data class AiModelInfo(
 
 val AVAILABLE_AI_MODELS = listOf(
     AiModelInfo(
-        key = "pwa_2_0",
-        displayName = "PWA 2.0",
-        description = "Standard high-precision multi-turn conversational engine",
-        badge = "2.0"
-    ),
-    AiModelInfo(
         key = "mini_flash",
         displayName = "Mini Flash",
         description = "Ultra-fast low latency neural engine",
         badge = "Flash"
     ),
     AiModelInfo(
-        key = "pwa_2_0_fast",
-        displayName = "Sonet Fast",
-        description = "Speed-optimized lightweight AI engine",
-        badge = "Fast"
+        key = "pwa_2_0",
+        displayName = "PWA 2.0",
+        description = "Standard high-precision multi-turn conversational engine",
+        badge = "2.0"
     )
 )
 
@@ -55,9 +49,9 @@ class PreferencesManager(context: Context) {
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private val _selectedModel = MutableStateFlow(
-        prefs.getString(KEY_SELECTED_MODEL, "pwa_2_0")?.let {
-            if (it.contains("gemini", ignoreCase = true)) "pwa_2_0" else it
-        } ?: "pwa_2_0"
+        prefs.getString(KEY_SELECTED_MODEL, "mini_flash")?.let {
+            if (it.contains("fast", ignoreCase = true) || it.contains("gemini", ignoreCase = true)) "mini_flash" else it
+        } ?: "mini_flash"
     )
     val selectedModel: StateFlow<String> = _selectedModel.asStateFlow()
 

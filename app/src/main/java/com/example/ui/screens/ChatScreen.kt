@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.MessageSender
 import com.example.ui.components.ChatDrawerContent
 import com.example.ui.components.MessageInputBar
 import com.example.ui.components.MessageItem
@@ -104,22 +107,47 @@ fun ChatScreen(
         }
     }
 
-    // Auto-scroll to bottom when new messages are added
-    var previousMessageCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(messages.size) {
-        if (messages.size > previousMessageCount && messages.isNotEmpty()) {
-            runCatching {
-                listState.animateScrollToItem(messages.size - 1)
+    // When a new question is asked, auto-scroll up fully so the new question starts from the top of the screen
+    val latestUserMessage = remember(messages) {
+        messages.lastOrNull { it.sender == MessageSender.USER }
+    }
+    var lastScrolledUserMessageId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(latestUserMessage?.id) {
+        val userMsg = latestUserMessage ?: return@LaunchedEffect
+        if (userMsg.id != lastScrolledUserMessageId) {
+            lastScrolledUserMessageId = userMsg.id
+            val userMsgIndex = messages.indexOfFirst { it.id == userMsg.id }
+            if (userMsgIndex >= 0) {
+                runCatching {
+                    listState.animateScrollToItem(index = userMsgIndex, scrollOffset = 0)
+                }
             }
         }
-        previousMessageCount = messages.size
     }
 
-    // Only follow incoming tokens if user was already at/near the bottom
+    // When switching chats, scroll to the latest question or bottom
+    LaunchedEffect(activeSessionId) {
+        lastScrolledUserMessageId = null
+        if (messages.isNotEmpty()) {
+            val userMsgIndex = messages.indexOfLast { it.sender == MessageSender.USER }
+            if (userMsgIndex >= 0) {
+                runCatching {
+                    listState.scrollToItem(index = userMsgIndex, scrollOffset = 0)
+                }
+            }
+        }
+    }
+
+    // Follow incoming tokens only when the answer grows past the bottom of the viewport
     LaunchedEffect(messages.lastOrNull()?.content?.length) {
         if (isNearBottom && isGenerating && messages.isNotEmpty()) {
-            runCatching {
-                listState.scrollToItem(messages.size - 1)
+            val layoutInfo = listState.layoutInfo
+            val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull()
+            if (lastVisibleItem != null && lastVisibleItem.index < messages.size - 1) {
+                runCatching {
+                    listState.scrollToItem(messages.size - 1)
+                }
             }
         }
     }
@@ -282,11 +310,13 @@ fun ChatScreen(
                     }
                 }
 
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
                 ) {
+                    val bottomPadding = (maxHeight - 120.dp).coerceAtLeast(180.dp)
+
                     if (messages.isEmpty()) {
                         // Empty State: Minimalist welcome greeting
                         ChatEmptyState()
@@ -296,7 +326,7 @@ fun ChatScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("chat_messages_list"),
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             items(messages, key = { it.id }) { message ->
