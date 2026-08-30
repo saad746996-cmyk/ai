@@ -628,9 +628,21 @@ class ChatViewModel(
     }
 
     private fun cleanTranscriptEcho(text: String): String {
-        return text.replace(
-            Regex("^(?:(?:\\[Prior Conversation History\\]|\\[Current User Question / Instruction\\]|User|Sonet AI|Somet AI|Assistant):\\s*[^\\n]*\\n?)+", RegexOption.IGNORE_CASE),
-            ""
-        ).trimStart()
+        if (text.isEmpty()) return text
+        var result = text
+        val echoPrefixes = listOf(
+            "[Prior Conversation History]",
+            "[Current User Question / Instruction]",
+            "Sonet AI:",
+            "Somet AI:",
+            "Assistant:",
+            "User:"
+        )
+        for (prefix in echoPrefixes) {
+            if (result.startsWith(prefix, ignoreCase = true)) {
+                result = result.substringAfter("\n", "").trimStart()
+            }
+        }
+        return result
     }
 }

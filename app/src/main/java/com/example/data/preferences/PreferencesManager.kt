@@ -15,9 +15,15 @@ data class AiModelInfo(
 
 val AVAILABLE_AI_MODELS = listOf(
     AiModelInfo(
+        key = "gemini-3.5-flash",
+        displayName = "Gemini 3.5 Flash",
+        description = "Google Gemini high-speed intelligent reasoning engine (Default)",
+        badge = "Gemini"
+    ),
+    AiModelInfo(
         key = "mini_flash",
         displayName = "Mini Flash",
-        description = "Ultra-fast low latency neural engine via Pickle API (Default)",
+        description = "Ultra-fast low latency neural engine",
         badge = "Flash"
     ),
     AiModelInfo(
@@ -48,7 +54,7 @@ class PreferencesManager(context: Context) {
     private val _themeMode = MutableStateFlow(getSavedThemeMode())
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
-    private val _selectedModel = MutableStateFlow(prefs.getString(KEY_SELECTED_MODEL, "mini_flash") ?: "mini_flash")
+    private val _selectedModel = MutableStateFlow(prefs.getString(KEY_SELECTED_MODEL, "gemini-3.5-flash") ?: "gemini-3.5-flash")
     val selectedModel: StateFlow<String> = _selectedModel.asStateFlow()
 
     private val _personality = MutableStateFlow(getSavedPersonality())

@@ -1,13 +1,11 @@
 package com.example.data.api
 
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import kotlinx.coroutines.CoroutineScope
+import android.util.Log
+import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
@@ -15,8 +13,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONArray
 import org.json.JSONObject
-import okio.BufferedSource
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -28,270 +28,349 @@ sealed class StreamEvent {
 }
 
 class ChatApiClient(
-    private val getModel: () -> String = { "mini_flash" },
+    private val getModel: () -> String = { "gemini-3.5-flash" },
     private val getPersona: () -> String = { "normal" }
 ) {
     companion object {
+        private const val TAG = "ChatApiClient"
+        const val GEMINI_MODEL = "gemini-3.5-flash"
+        const val GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
         const val PWA_BASE_URL = "https://soft-truth-5517.pickleapi.workers.dev/api/chat"
         const val MILI_FLASH_BASE_URL = "https://pickle-api-worker.pickleapi.workers.dev/api/chat"
         const val MILI_FLASH_API_KEY = "sk_pickle_59ce96b06b7b40caadfad404"
     }
 
-    private val moshi: Moshi = Moshi.Builder()
-        .add(KotlinJsonAdapterFactory())
-        .build()
-
-    private val requestAdapter = moshi.adapter(ChatApiRequest::class.java)
-
-    // Ultra-optimized OkHttpClient with persistent HTTP/2 connection pooling
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(5, 3, TimeUnit.MINUTES))
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
-    init {
-        // Pre-warm HTTP/2 connection pool in background for both endpoints
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val pingPwa = Request.Builder()
-                    .url("https://soft-truth-5517.pickleapi.workers.dev/health")
-                    .head()
-                    .build()
-                okHttpClient.newCall(pingPwa).execute().close()
-            } catch (ignored: Exception) {
-            }
-            try {
-                val pingMili = Request.Builder()
-                    .url("https://pickle-api-worker.pickleapi.workers.dev/health")
-                    .head()
-                    .build()
-                okHttpClient.newCall(pingMili).execute().close()
-            } catch (ignored: Exception) {
-            }
-        }
-    }
-
+    /**
+     * Streams AI response using coroutine flow with Dispatchers.IO.
+     * Fully lifecycle-aware, resilient to network drops, and guarantees zero uncaught exceptions.
+     */
     fun streamChatResponse(
         prompt: String,
         messages: List<ChatMessagePayload>,
         chatId: String = UUID.randomUUID().toString(),
         personaOverride: String? = null,
         modelOverride: String? = null
-    ): Flow<StreamEvent> = callbackFlow {
-        val rawModel = (modelOverride ?: getModel()).ifBlank { "mini_flash" }
-        val isMiliFlash = rawModel == "mili_flash" || rawModel == "mini_flash" || rawModel.contains("flash", ignoreCase = true)
-        val backendModel = when (rawModel) {
-            "pwa_2_0_fast", "fast" -> "fast"
-            else -> "C"
-        }
+    ): Flow<StreamEvent> = flow {
+        val model = (modelOverride ?: getModel()).ifBlank { "gemini-3.5-flash" }
         val persona = (personaOverride ?: getPersona()).ifBlank { "normal" }
 
+        val geminiKey = try {
+            BuildConfig.GEMINI_API_KEY.trim()
+        } catch (_: Throwable) {
+            ""
+        }
+
+        val hasValidGeminiKey = geminiKey.isNotBlank() &&
+                !geminiKey.contains("MY_GEMINI_API_KEY") &&
+                !geminiKey.contains("placeholder") &&
+                geminiKey.length > 10
+
+        var streamSucceeded = false
+
+        // 1. Try Gemini API first if configured or if model is gemini
+        if (hasValidGeminiKey || model.contains("gemini", ignoreCase = true)) {
+            try {
+                val geminiWorked = streamWithGeminiApi(
+                    apiKey = geminiKey,
+                    prompt = prompt,
+                    messages = messages,
+                    persona = persona,
+                    onChunk = { delta ->
+                        emit(StreamEvent.Chunk(delta))
+                    }
+                )
+                if (geminiWorked) {
+                    emit(StreamEvent.Complete)
+                    streamSucceeded = true
+                    return@flow
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Gemini stream attempt error: ${e.message}")
+            }
+        }
+
+        // 2. Fallback to secondary workers if Gemini is not active or encountered issues
+        if (!streamSucceeded) {
+            try {
+                val fallbackWorked = streamWithSecondaryWorker(
+                    rawModel = model,
+                    persona = persona,
+                    prompt = prompt,
+                    messages = messages,
+                    chatId = chatId,
+                    onChunk = { delta ->
+                        emit(StreamEvent.Chunk(delta))
+                    }
+                )
+                if (fallbackWorked) {
+                    emit(StreamEvent.Complete)
+                    streamSucceeded = true
+                    return@flow
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Secondary worker error: ${e.message}")
+            }
+        }
+
+        // 3. If all network streaming attempts failed, emit structured error
+        if (!streamSucceeded) {
+            val errorMsg = if (!hasValidGeminiKey) {
+                "Unable to connect to AI server. Please check your internet connection or verify your API key in settings."
+            } else {
+                "Network request failed. Please check your internet connection and try again."
+            }
+            emit(StreamEvent.Error(errorMsg))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * Streams response directly from Google Gemini API (gemini-3.5-flash) via Server-Sent Events (SSE).
+     */
+    private suspend fun streamWithGeminiApi(
+        apiKey: String,
+        prompt: String,
+        messages: List<ChatMessagePayload>,
+        persona: String,
+        onChunk: suspend (String) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank() || apiKey.contains("MY_GEMINI_API_KEY")) {
+            return@withContext false
+        }
+
+        val url = "$GEMINI_BASE_URL/$GEMINI_MODEL:streamGenerateContent?alt=sse&key=$apiKey"
+
+        val systemPrompt = when (persona) {
+            "concise" -> "You are Somet AI, a helpful, direct, and concise AI assistant. Provide succinct and clear answers."
+            "creative" -> "You are Somet AI, a creative, expressive, and thoughtful AI assistant. Use rich metaphors and engaging prose."
+            "technical" -> "You are Somet AI, an expert software engineer and technical assistant. Provide accurate code, structured explanations, and best practices."
+            else -> "You are Somet AI, a thoughtful, articulate, and helpful AI assistant. Provide clear, structured, and beautifully formatted responses."
+        }
+
+        val requestJson = JSONObject()
+
+        // System Instruction
+        val systemInstruction = JSONObject()
+        val systemParts = JSONArray().apply {
+            put(JSONObject().put("text", systemPrompt))
+        }
+        systemInstruction.put("parts", systemParts)
+        requestJson.put("systemInstruction", systemInstruction)
+
+        // Contents (Multi-turn conversation history)
+        val contentsArray = JSONArray()
+        for (msg in messages) {
+            if (msg.content.isBlank()) continue
+            val role = if (msg.role == "assistant" || msg.role == "model") "model" else "user"
+            val turn = JSONObject().apply {
+                put("role", role)
+                put("parts", JSONArray().apply {
+                    put(JSONObject().put("text", msg.content))
+                })
+            }
+            contentsArray.put(turn)
+        }
+
+        // Current prompt
+        val currentTurn = JSONObject().apply {
+            put("role", "user")
+            put("parts", JSONArray().apply {
+                put(JSONObject().put("text", prompt))
+            })
+        }
+        contentsArray.put(currentTurn)
+        requestJson.put("contents", contentsArray)
+
+        // Generation Config
+        val genConfig = JSONObject().apply {
+            put("temperature", 0.7)
+            put("topP", 0.95)
+            put("topK", 40)
+        }
+        requestJson.put("generationConfig", genConfig)
+
+        val body = requestJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder()
+            .url(url)
+            .post(body)
+            .addHeader("Content-Type", "application/json")
+            .build()
+
+        var callResponse: Response? = null
+        try {
+            callResponse = okHttpClient.newCall(request).execute()
+            if (!callResponse.isSuccessful) {
+                val errBody = callResponse.body?.string() ?: ""
+                Log.w(TAG, "Gemini API returned error HTTP ${callResponse.code}: $errBody")
+                return@withContext false
+            }
+
+            val responseBody = callResponse.body ?: return@withContext false
+            val reader = BufferedReader(InputStreamReader(responseBody.byteStream(), Charsets.UTF_8))
+
+            var line: String?
+            var receivedAnyText = false
+
+            while (reader.readLine().also { line = it } != null) {
+                val l = line?.trim() ?: continue
+                if (l.isEmpty()) continue
+
+                val payload = if (l.startsWith("data:")) {
+                    l.removePrefix("data:").trim()
+                } else {
+                    l
+                }
+
+                if (payload == "[DONE]") break
+
+                if (payload.startsWith("{") && payload.endsWith("}")) {
+                    try {
+                        val json = JSONObject(payload)
+                        val candidates = json.optJSONArray("candidates")
+                        val firstCandidate = candidates?.optJSONObject(0)
+                        val content = firstCandidate?.optJSONObject("content")
+                        val parts = content?.optJSONArray("parts")
+                        val chunkText = parts?.optJSONObject(0)?.optString("text", "") ?: ""
+
+                        if (chunkText.isNotEmpty()) {
+                            receivedAnyText = true
+                            onChunk(chunkText)
+                        }
+                    } catch (e: Exception) {
+                        // Skip malformed chunk
+                    }
+                }
+            }
+
+            return@withContext receivedAnyText
+        } catch (e: Exception) {
+            Log.w(TAG, "Gemini API call failed: ${e.message}")
+            return@withContext false
+        } finally {
+            try {
+                callResponse?.close()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /**
+     * Fallback to secondary worker endpoints if Gemini API key is not supplied.
+     */
+    private suspend fun streamWithSecondaryWorker(
+        rawModel: String,
+        persona: String,
+        prompt: String,
+        messages: List<ChatMessagePayload>,
+        chatId: String,
+        onChunk: suspend (String) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        val isMiliFlash = rawModel == "mili_flash" || rawModel == "mini_flash" || rawModel.contains("flash", ignoreCase = true)
         val targetUrl = if (isMiliFlash) MILI_FLASH_BASE_URL else PWA_BASE_URL
 
         val requestBuilder = Request.Builder()
             .url(targetUrl)
             .addHeader("Content-Type", "application/json")
             .addHeader("Accept", "text/event-stream, application/json")
-            .addHeader("Connection", "keep-alive")
 
         if (isMiliFlash) {
             requestBuilder.addHeader("Authorization", "Bearer $MILI_FLASH_API_KEY")
-
-            val jsonObject = JSONObject()
-            jsonObject.put("message", prompt)
-            jsonObject.put("stream", true)
-            val historyArray = org.json.JSONArray()
-            messages.forEach { msg ->
-                val msgObj = JSONObject()
-                msgObj.put("role", msg.role)
-                msgObj.put("content", msg.content)
-                historyArray.put(msgObj)
+            val jsonObject = JSONObject().apply {
+                put("message", prompt)
+                put("stream", true)
+                val historyArray = JSONArray()
+                messages.forEach { msg ->
+                    historyArray.put(JSONObject().apply {
+                        put("role", msg.role)
+                        put("content", msg.content)
+                    })
+                }
+                put("history", historyArray)
             }
-            jsonObject.put("history", historyArray)
-
             val body = jsonObject.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             requestBuilder.post(body)
         } else {
-            val jsonObject = JSONObject()
-            jsonObject.put("message", prompt)
-            jsonObject.put("format", "markdown")
-            jsonObject.put("stream", true)
-            jsonObject.put("model", backendModel)
-            jsonObject.put("persona", persona)
-            jsonObject.put("mode", "usual")
-            jsonObject.put("chatId", "${chatId}_${UUID.randomUUID()}")
+            val jsonObject = JSONObject().apply {
+                put("message", prompt)
+                put("format", "markdown")
+                put("stream", true)
+                put("model", if (rawModel == "pwa_2_0_fast" || rawModel == "fast") "fast" else "C")
+                put("persona", persona)
+                put("mode", "usual")
+                put("chatId", "${chatId}_${UUID.randomUUID()}")
 
-            // Full message history ending with the current user prompt (Standard multi-turn LLM format)
-            val fullMessagesArray = org.json.JSONArray()
-            messages.forEach { msg ->
-                val msgObj = JSONObject()
-                msgObj.put("role", msg.role)
-                msgObj.put("content", msg.content)
-                fullMessagesArray.put(msgObj)
-            }
-            // Ensure the latest prompt is appended to messages if not already the final item
-            val lastIsCurrentPrompt = messages.isNotEmpty() &&
-                    messages.last().role == "user" &&
-                    messages.last().content.trim() == prompt.trim()
-            if (!lastIsCurrentPrompt && prompt.isNotBlank()) {
-                val currentPromptObj = JSONObject()
-                currentPromptObj.put("role", "user")
-                currentPromptObj.put("content", prompt)
-                fullMessagesArray.put(currentPromptObj)
-            }
-            jsonObject.put("messages", fullMessagesArray)
-
-            // Prior history array (excluding current prompt) for backends expecting separate history
-            val priorHistoryArray = org.json.JSONArray()
-            messages.forEach { msg ->
-                if (!(msg.role == "user" && msg.content.trim() == prompt.trim())) {
-                    val msgObj = JSONObject()
-                    msgObj.put("role", msg.role)
-                    msgObj.put("content", msg.content)
-                    priorHistoryArray.put(msgObj)
+                val fullMessagesArray = JSONArray()
+                messages.forEach { msg ->
+                    fullMessagesArray.put(JSONObject().apply {
+                        put("role", msg.role)
+                        put("content", msg.content)
+                    })
                 }
+                fullMessagesArray.put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", prompt)
+                })
+                put("messages", fullMessagesArray)
             }
-            jsonObject.put("history", priorHistoryArray)
-
             val body = jsonObject.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             requestBuilder.post(body)
         }
 
-        val request = requestBuilder.build()
-
-        val call = okHttpClient.newCall(request)
         var response: Response? = null
-        var source: BufferedSource? = null
+        try {
+            response = okHttpClient.newCall(requestBuilder.build()).execute()
+            if (!response.isSuccessful) {
+                return@withContext false
+            }
 
-        val thread = Thread {
-            try {
-                response = call.execute()
-                if (response == null || !response!!.isSuccessful) {
-                    val errBody = response?.body?.string() ?: ""
-                    var errMessage: String? = null
+            val body = response.body ?: return@withContext false
+            val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
+            var line: String?
+            var receivedAnyDelta = false
+
+            while (reader.readLine().also { line = it } != null) {
+                val l = line?.trim() ?: continue
+                if (l.isEmpty()) continue
+
+                val payload = if (l.startsWith("data:")) l.removePrefix("data:").trim() else l
+                if (payload == "[DONE]") break
+
+                if (payload.startsWith("{") && payload.endsWith("}")) {
                     try {
-                        val parsed = JSONObject(errBody)
-                        errMessage = parsed.optString("error", null)
-                    } catch (e: Exception) {
-                        // ignore
-                    }
-                    val message = errMessage ?: "Request failed with code ${response?.code}: ${response?.message}"
-                    trySend(StreamEvent.Error(message))
-                    close()
-                    return@Thread
-                }
-
-                val responseBody = response?.body
-                if (responseBody == null) {
-                    trySend(StreamEvent.Error("Empty response received from chat API"))
-                    close()
-                    return@Thread
-                }
-
-                source = responseBody.source()
-                var receivedAnyDelta = false
-
-                while (!source!!.exhausted()) {
-                    val currentLine = source!!.readUtf8Line()?.trim() ?: break
-                    if (currentLine.isEmpty()) continue
-
-                    val payload = if (currentLine.startsWith("data:")) {
-                        currentLine.removePrefix("data:").trim()
-                    } else {
-                        currentLine
-                    }
-
-                    if (payload == "[DONE]") {
-                        trySend(StreamEvent.Complete)
-                        break
-                    }
-
-                    if (payload.startsWith("{") && payload.endsWith("}")) {
-                        try {
-                            val json = JSONObject(payload)
-                            val ok = json.optBoolean("ok", true)
-                            val success = json.optBoolean("success", true)
-                            if ((!ok || !success) && json.has("error")) {
-                                val errorMsg = json.optString("error", "Service returned an error.")
-                                trySend(StreamEvent.Error(errorMsg))
-                                close()
-                                return@Thread
+                        val json = JSONObject(payload)
+                        if (json.has("delta")) {
+                            val delta = json.getString("delta")
+                            if (delta.isNotEmpty()) {
+                                receivedAnyDelta = true
+                                onChunk(delta)
                             }
-
-                            if (json.has("delta")) {
-                                val delta = json.getString("delta")
-                                if (delta.isNotEmpty()) {
-                                    receivedAnyDelta = true
-                                    trySend(StreamEvent.Chunk(delta))
-                                }
+                        } else if (json.has("response") || json.has("reply")) {
+                            val reply = json.optString("response", "").ifBlank { json.optString("reply", "") }
+                            if (reply.isNotEmpty()) {
+                                receivedAnyDelta = true
+                                onChunk(reply)
                             }
-
-                            if (json.optBoolean("done", false)) {
-                                val finalReply = if (json.has("response")) {
-                                    json.optString("response", "")
-                                } else {
-                                    json.optString("reply", "")
-                                }
-                                if (!receivedAnyDelta && finalReply.isNotEmpty()) {
-                                    trySend(StreamEvent.Chunk(finalReply))
-                                }
-                                trySend(StreamEvent.Done(finalReply.ifBlank { null }))
-                                trySend(StreamEvent.Complete)
-                                close()
-                                return@Thread
-                            }
-
-                            // Non-streamed response object support
-                            if (!json.has("delta") && !json.has("done")) {
-                                val reply = when {
-                                    json.has("response") -> json.optString("response")
-                                    json.has("reply") -> json.optString("reply")
-                                    json.has("data") -> {
-                                        val dataObj = json.optJSONObject("data")
-                                        dataObj?.optString("response") ?: dataObj?.optString("reply") ?: ""
-                                    }
-                                    else -> ""
-                                }
-                                if (reply.isNotEmpty()) {
-                                    trySend(StreamEvent.Chunk(reply))
-                                    trySend(StreamEvent.Complete)
-                                    close()
-                                    return@Thread
-                                }
-                            }
-                        } catch (e: Exception) {
-                            // Non-json chunk or malformed line
                         }
+                    } catch (_: Exception) {
                     }
-                }
-
-                trySend(StreamEvent.Complete)
-                close()
-            } catch (e: Exception) {
-                if (!call.isCanceled()) {
-                    trySend(StreamEvent.Error(e.localizedMessage ?: "Network connection failed"))
-                }
-                close()
-            } finally {
-                try {
-                    source?.close()
-                    response?.close()
-                } catch (ignored: Exception) {
                 }
             }
-        }
 
-        thread.start()
-
-        awaitClose {
-            call.cancel()
+            return@withContext receivedAnyDelta
+        } catch (e: Exception) {
+            Log.w(TAG, "Secondary worker execution failed: ${e.message}")
+            return@withContext false
+        } finally {
             try {
-                source?.close()
                 response?.close()
-            } catch (ignored: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }
@@ -301,6 +380,6 @@ class ChatApiClient(
         if (cleanMsg.isBlank()) return@withContext "New Chat"
 
         val words = cleanMsg.split("\\s+".toRegex()).take(4)
-        words.joinToString(" ").take(30).trim()
+        words.joinToString(" ").take(30).trim().ifBlank { "New Chat" }
     }
 }

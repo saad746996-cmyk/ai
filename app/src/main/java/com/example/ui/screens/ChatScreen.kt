@@ -108,7 +108,9 @@ fun ChatScreen(
     var previousMessageCount by remember { mutableIntStateOf(0) }
     LaunchedEffect(messages.size) {
         if (messages.size > previousMessageCount && messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+            runCatching {
+                listState.animateScrollToItem(messages.size - 1)
+            }
         }
         previousMessageCount = messages.size
     }
@@ -116,7 +118,9 @@ fun ChatScreen(
     // Only follow incoming tokens if user was already at/near the bottom
     LaunchedEffect(messages.lastOrNull()?.content?.length) {
         if (isNearBottom && isGenerating && messages.isNotEmpty()) {
-            listState.scrollToItem(messages.size - 1)
+            runCatching {
+                listState.scrollToItem(messages.size - 1)
+            }
         }
     }
 
