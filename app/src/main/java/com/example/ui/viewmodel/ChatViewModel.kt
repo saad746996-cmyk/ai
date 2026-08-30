@@ -640,11 +640,17 @@ class ChatViewModel(
             "AI:"
         )
         var changed = true
-        while (changed) {
+        var loops = 0
+        while (changed && loops < 10) {
             changed = false
+            loops++
             for (prefix in echoPrefixes) {
                 if (result.startsWith(prefix, ignoreCase = true)) {
-                    result = result.substringAfter("\n", "").trim()
+                    if (prefix.startsWith("[")) {
+                        result = if (result.contains("\n")) result.substringAfter("\n").trim() else ""
+                    } else {
+                        result = result.substring(prefix.length).trim()
+                    }
                     changed = true
                     break
                 }

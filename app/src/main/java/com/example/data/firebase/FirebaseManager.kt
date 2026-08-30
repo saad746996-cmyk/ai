@@ -362,7 +362,7 @@ class FirebaseManager(private val context: Context) {
 
             sessionDoc.set(data, SetOptions.merge()).await()
             _lastSyncTimestamp.value = System.currentTimeMillis()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("FirebaseManager", "saveSessionToFirestore error: ${e.message}")
         } finally {
             _isCloudSyncing.value = false
@@ -392,7 +392,7 @@ class FirebaseManager(private val context: Context) {
 
             messageDoc.set(data, SetOptions.merge()).await()
             _lastSyncTimestamp.value = System.currentTimeMillis()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("FirebaseManager", "saveMessageToFirestore error: ${e.message}")
         }
     }
